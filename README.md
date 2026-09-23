@@ -1,1 +1,1 @@
-# sckedule-apply-site
+# schedule-apply-site
