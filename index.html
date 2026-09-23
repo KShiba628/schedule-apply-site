@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f7fb">
+  <title>まとめてカレンダー</title>
+  <link rel="stylesheet" href="./style.css">
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="header">
+      <div class="brand"><span class="brand-icon">▦</span><span>まとめてカレンダー</span></div>
+      <p>不定期な予定をためて、まとめて Google カレンダーへ。</p>
+    </header>
+    <p id="tab-status" role="status" aria-live="polite">保存状態を確認しています…</p>
+    <button id="reload-tab" type="button" class="quiet">再読み込み</button>
+
+    <section class="card editor" aria-labelledby="editor-title">
+      <div class="section-heading"><span class="step">1</span><h1 id="editor-title">予定を入力</h1></div>
+      <form id="event-form">
+        <label>予定名 <input id="title" name="title" placeholder="例：ピアノのレッスン" required maxlength="200" autocomplete="off"></label>
+        <button class="quiet history-open" type="button" id="show-history">入力履歴を見る</button>
+        <label class="check-label"><input id="all-day" name="allDay" type="checkbox"> 終日</label>
+        <div class="grid-two" id="timed-fields">
+          <div class="date-time"><label for="start-day">開始日</label><input id="start-day" type="date"><div class="time-parts"><label for="start-hour">時</label><select id="start-hour"></select><label for="start-minute">分</label><select id="start-minute"></select></div></div>
+          <div class="date-time"><label for="end-day">終了日</label><input id="end-day" type="date"><div class="time-parts"><label for="end-hour">時</label><select id="end-hour"></select><label for="end-minute">分</label><select id="end-minute"></select></div></div>
+          <input id="start" name="start" type="hidden"><input id="end" name="end" type="hidden">
+        </div>
+        <div class="grid-two" id="all-day-fields" hidden>
+          <label>開始日 <input id="start-date" name="startDate" type="date" disabled></label>
+          <label>終了日 <input id="end-date" name="endDate" type="date" disabled></label>
+        </div>
+        <select id="color" name="colorId" hidden>
+          <option value="">カレンダーの標準色</option>
+          <option value="1">ラベンダー</option><option value="2">セージ</option>
+          <option value="3">グレープ</option><option value="4">フラミンゴ</option>
+          <option value="5">バナナ</option><option value="6">タンジェリン</option>
+          <option value="7">ピーコック</option><option value="8">グラファイト</option>
+          <option value="9">ブルーベリー</option><option value="10">バジル</option>
+          <option value="11">トマト</option>
+        </select>
+        <input id="event-label-id" name="eventLabelId" type="hidden">
+        <input id="palette-id" name="paletteId" type="hidden">
+        <details class="color-picker"><summary id="color-summary">色：標準色</summary><div id="color-choices" class="color-choices" role="group" aria-label="予定の色">
+          <button type="button" class="color-choice" data-color="" aria-pressed="true"><span class="swatch default"></span>標準色</button>
+        </div></details>
+        <label>登録先カレンダー
+          <select id="calendar" name="calendarId"><option value="primary">メインカレンダー</option></select>
+        </label>
+        <button class="quiet" type="button" id="load-calendars">Google のカレンダーを読み込む</button>
+        <p id="calendar-status" class="status" role="status" aria-live="polite"></p>
+        <label>場所 <span class="optional">任意</span><input id="location" name="location" placeholder="例：市民ホール" maxlength="500"></label>
+        <label>メモ <span class="optional">任意</span><textarea id="description" name="description" rows="2" placeholder="持ち物など"></textarea></label>
+        <p id="form-error" class="error" role="alert" hidden></p>
+        <button class="primary" type="submit" id="save-button">下書きに追加</button>
+        <button class="quiet" type="button" id="cancel-edit" hidden>編集をやめる</button>
+      </form>
+    </section>
+
+    <dialog id="history-dialog" class="history-dialog" aria-labelledby="history-title">
+      <div class="history-heading">
+        <h2 id="history-title">入力履歴から再利用</h2>
+        <form method="dialog"><button class="quiet" type="submit">閉じる</button></form>
+      </div>
+      <p class="hint">以前入力した予定の名前・場所・メモ・色を呼び出せます。日時には次の正時から1時間が入ります。必要に応じて変更してください。</p>
+      <div id="history" class="items"></div>
+    </dialog>
+
+    <section class="card" aria-labelledby="draft-title">
+      <div class="section-heading"><span class="step">2</span><h2 id="draft-title">登録待ち <span id="draft-count" class="count">0</span></h2></div>
+      <div id="drafts" class="items"></div>
+      <p class="hint" style="margin-top:12px">下書きを削除しても入力履歴は残ります。履歴は予定入力欄から確認・削除できます。</p>
+      <div class="publish-area">
+        <button id="publish" class="primary" type="button">Google カレンダーにまとめて登録</button>
+        <p id="publish-status" class="status" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <details class="settings card">
+      <summary>Google 連携の設定</summary>
+      <p>Google Cloud で作成した「ウェブ アプリケーション」用 OAuth クライアント ID を入力してください。</p>
+      <label>OAuth クライアント ID <input id="client-id" placeholder="xxxx.apps.googleusercontent.com" spellcheck="false"></label>
+      <p class="hint">下書き・履歴はこのブラウザに保存し、登録時に予定を Google へ送信します。アクセストークンは永続保存しません。</p>
+      <button id="clear-data" type="button" class="quiet">このブラウザの下書き・履歴・設定をすべて消去</button>
+    </details>
+    <footer>下書きと履歴はこのブラウザ内に保存されます。</footer>
+  </main>
+</body>
+</html>
