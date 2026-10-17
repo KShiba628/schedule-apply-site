@@ -48,10 +48,12 @@
           <button type="button" class="color-choice" data-color="" aria-pressed="true"><span class="swatch default"></span>標準色</button>
         </div></details>
         <label>登録先カレンダー
-          <select id="calendar" name="calendarId"><option value="primary">メインカレンダー</option></select>
+          <select id="calendar" name="calendarId" aria-describedby="destination-status"><option value="primary">メインカレンダー</option></select>
         </label>
+        <p id="destination-status" class="status" role="status" aria-live="polite"></p>
         <button class="quiet" type="button" id="load-calendars">Google のカレンダーを読み込む</button>
         <p id="calendar-status" class="status" role="status" aria-live="polite"></p>
+        <p class="hint">予定の公開範囲は、登録先カレンダーの現在の共有設定に従います。下書きの登録先を変更しても Google 上の予定は移動・削除されません。通信断の後は、変更前の登録先に予定が作成済みでないか確認してください。</p>
         <label>場所 <span class="optional">任意</span><input id="location" name="location" placeholder="例：市民ホール" maxlength="500"></label>
         <label>メモ <span class="optional">任意</span><textarea id="description" name="description" rows="2" placeholder="持ち物など"></textarea></label>
         <p id="form-error" class="error" role="alert" hidden></p>
@@ -65,7 +67,7 @@
         <h2 id="history-title">入力履歴から再利用</h2>
         <form method="dialog"><button class="quiet" type="submit">閉じる</button></form>
       </div>
-      <p class="hint">以前入力した予定の名前・場所・メモ・色を呼び出せます。日時には次の正時から1時間が入ります。必要に応じて変更してください。</p>
+      <p class="hint">以前入力した予定の名前・場所・メモ・色・終日設定と登録先を呼び出せます。日時は次の正時（正時ちょうどなら現在の正時）から1時間になります。アカウントや登録先が未確定の履歴は、登録時に確認します。</p>
       <div id="history" class="items"></div>
     </dialog>
 
@@ -74,6 +76,7 @@
       <div id="drafts" class="items"></div>
       <p class="hint" style="margin-top:12px">下書きを削除しても入力履歴は残ります。履歴は予定入力欄から確認・削除できます。</p>
       <div class="publish-area">
+        <p class="hint">一括登録は同じ Google アカウントの下書きに限ります。異なるアカウントの下書きが混在する場合は整理してから登録してください。</p>
         <button id="publish" class="primary" type="button">Google カレンダーにまとめて登録</button>
         <p id="publish-status" class="status" role="status" aria-live="polite"></p>
       </div>

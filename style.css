@@ -3,3 +3,4 @@
 .color-picker{border:1px solid #d9dee8;border-radius:9px;padding:11px 12px}.color-picker summary{cursor:pointer;font-size:.88rem;font-weight:650}.color-picker .color-choices{margin-top:12px}
 .color-picker .color-choices{max-height:320px;overflow:auto}
 .history-open{justify-self:start;margin-top:-12px}.history-dialog{width:min(680px,calc(100% - 24px));max-height:85vh;border:1px solid #e6e9ef;border-radius:18px;padding:24px;box-shadow:0 12px 40px #27334833;color:inherit}.history-dialog::backdrop{background:#20263180}.history-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px}.history-heading form{display:block}.history-dialog .hint{margin:0 0 16px}.history-dialog .items{max-height:60vh;overflow:auto}
+.item>div:first-child{min-width:0}.item-meta{overflow-wrap:anywhere}

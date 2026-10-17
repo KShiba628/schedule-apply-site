@@ -15,9 +15,11 @@ const SCOPES = [
   'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
   'https://www.googleapis.com/auth/calendar.calendars.readonly',
 ];
-const calendarNames = new Map([['primary', 'メインカレンダー']]);
 let writableCalendars = [];
 let accountCalendarId = '';
+let formDestination = { calendarId: 'primary', calendarName: 'メインカレンダー', accountCalendarId: '', destinationNeedsConfirmation: true };
+let formLabelName = '';
+let formLabelColor = '';
 const snapshot = () => JSON.stringify([DRAFT_KEY, HISTORY_KEY, CLIENT_KEY].map(key => localStorage.getItem(key)));
 let storageSnapshot = snapshot();
 
@@ -149,8 +151,18 @@ $('all-day').addEventListener('change', toggleAllDay);
 
 function save() {
   ensureCurrent();
-  localStorage.setItem(DRAFT_KEY, JSON.stringify(drafts));
-  localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+  const before = snapshot();
+  try {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(drafts));
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+  } catch (error) {
+    if (snapshot() !== before) {
+      stale = true;
+      $('tab-status').textContent = '保存が一部だけ完了しました。再読み込みしてから操作してください。';
+      render();
+    }
+    throw new Error(`ブラウザに保存できませんでした。${error.message}`);
+  }
   storageSnapshot = snapshot();
   render();
 }
@@ -160,34 +172,66 @@ function eventId() {
 }
 
 function remember(item) {
-  const { title, location, description, colorId, allDay, eventLabelId, labelName, labelColor, paletteId, calendarId, accountCalendarId } = item;
-  history = [{ title, location, description, colorId, allDay, eventLabelId, labelName, labelColor, paletteId, labelCalendarId: calendarId, accountCalendarId }, ...history.filter(x =>
-    x.title !== title || x.location !== location || x.description !== description || x.colorId !== colorId || x.eventLabelId !== eventLabelId || x.paletteId !== paletteId || x.labelCalendarId !== calendarId || x.allDay !== allDay
-  )].slice(0, 30);
+  const { title, location, description, colorId, allDay, eventLabelId, labelName, labelColor, paletteId, calendarId, calendarName, accountCalendarId, destinationNeedsConfirmation } = item;
+  history = [{ title, location, description, colorId, allDay, eventLabelId, labelName, labelColor, paletteId, labelCalendarId: calendarId, calendarName, accountCalendarId, destinationNeedsConfirmation },
+    ...history.filter(x => historyKey(x, x.labelCalendarId) !== historyKey(item))].slice(0, 30);
 }
 
-function setCalendarSelection(id, label = '') {
-  const select = $('calendar');
-  const calendarId = id || 'primary';
-  if (![...select.options].some(option => option.value === calendarId)) {
-    const option = document.createElement('option');
-    option.value = calendarId;
-    option.textContent = label || '登録先を再確認してください';
-    select.append(option);
-  }
-  select.value = calendarId;
+function needsConfirmation(item, calendarId = item.calendarId) {
+  return !calendarId || !item.accountCalendarId || !!item.destinationNeedsConfirmation;
 }
 
-function showCalendarOptions(selected = $('calendar').value || 'primary', fallbackLabel = '') {
-  const entries = writableCalendars.length ? writableCalendars : [{ id: 'primary', label: 'メインカレンダー' }];
-  $('calendar').replaceChildren(...entries.map(calendar => {
+function historyKey(item, calendarId = item.calendarId) {
+  return JSON.stringify([item.title || '', item.location || '', item.description || '', !!item.allDay,
+    item.colorId || '', item.eventLabelId || '', item.paletteId || '', calendarId || '', item.accountCalendarId || '', needsConfirmation(item, calendarId)]);
+}
+
+const destinationKey = item => JSON.stringify([item.accountCalendarId || '', item.calendarId || 'primary']);
+
+function destinationText(item) {
+  const current = item.accountCalendarId && item.accountCalendarId === accountCalendarId
+    && writableCalendars.find(calendar => calendar.id === item.calendarId);
+  const name = current?.label || item.calendarName || (item.calendarId === 'primary' ? 'メインカレンダー' : item.calendarId);
+  return `${name || '登録先の確認が必要'}${current ? '' : item.calendarName ? '（保存時の名称）' : ''}`
+    + ` / ${item.accountCalendarId || 'アカウント未確定'}`
+    + `${item.calendarId && item.calendarId !== 'primary' ? ` / ${item.calendarId}` : ''}`
+    + `${needsConfirmation(item) ? ' / 登録先未確定' : current ? '' : ' / 未照合'}`;
+}
+
+function setCalendarSelection(id, label = '', account = accountCalendarId, pending = !id || !account) {
+  formDestination = { calendarId: id || 'primary', calendarName: id ? label : '', accountCalendarId: account || '', destinationNeedsConfirmation: pending };
+  showCalendarOptions();
+}
+
+function showCalendarOptions() {
+  const current = formDestination.accountCalendarId && formDestination.accountCalendarId === accountCalendarId
+    && writableCalendars.find(calendar => calendar.id === formDestination.calendarId);
+  if (current) formDestination.calendarName = current.label;
+  const entries = writableCalendars.map(calendar => ({ calendarId: calendar.id, calendarName: calendar.label, accountCalendarId }));
+  if (!entries.some(item => destinationKey(item) === destinationKey(formDestination))) entries.push(formDestination);
+  $('calendar').replaceChildren(...entries.map(item => {
     const option = document.createElement('option');
-    option.value = calendar.id;
-    option.textContent = calendar.label;
+    option.value = destinationKey(item);
+    option.dataset.calendarId = item.calendarId;
+    option.textContent = destinationText(item);
     return option;
   }));
-  setCalendarSelection(selected, fallbackLabel);
+  $('calendar').value = destinationKey(formDestination);
+  $('destination-status').textContent = destinationText(formDestination);
 }
+
+$('calendar').addEventListener('change', () => {
+  const selected = [...$('calendar').options].find(option => option.value === $('calendar').value);
+  const calendar = writableCalendars.find(item => selected?.value === destinationKey({ calendarId: item.id, accountCalendarId }));
+  if (calendar) {
+    const changed = destinationKey(formDestination) !== destinationKey({ calendarId: calendar.id, accountCalendarId });
+    if (changed) {
+      formLabelName = ''; formLabelColor = '';
+      setColor($('color').value, '', '', $('palette-id').value);
+    }
+    setCalendarSelection(calendar.id, calendar.label, accountCalendarId, false);
+  } else showCalendarOptions();
+});
 
 function line(label, value) {
   const span = document.createElement('span');
@@ -214,10 +258,9 @@ function itemNode(item, kind) {
   if (kind === 'draft') {
     const format = s => new Intl.DateTimeFormat('ja-JP', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(s));
     meta.append(line('', item.allDay ? `${item.startDate} 〜 ${item.endDate}（終日）` : `${format(item.start)} 〜 ${format(item.end)}`));
-    const currentName = !item.accountCalendarId || item.accountCalendarId === accountCalendarId
-      ? calendarNames.get(item.calendarId || 'primary') : '';
-    meta.append(line('\n登録先: ', item.calendarName || currentName || '確認が必要なカレンダー'));
   }
+  const calendarId = kind === 'draft' ? item.calendarId : item.labelCalendarId;
+  meta.append(line(kind === 'draft' ? '\n登録先: ' : '登録先: ', destinationText({ ...item, calendarId })));
   if (item.location) meta.append(line(meta.textContent ? '\n' : '', item.location));
   if (item.description) meta.append(line(meta.textContent ? '\n' : '', item.description));
   content.append(meta);
@@ -240,14 +283,14 @@ function itemNode(item, kind) {
     action('再利用', () => {
       editing = null;
       $('event-form').reset();
-      $('title').value = item.title;
-      $('location').value = item.location;
-      $('description').value = item.description;
+      $('title').value = item.title || '';
+      $('location').value = item.location || '';
+      $('description').value = item.description || '';
       defaultTimes();
-      setCalendarSelection('primary');
+      setCalendarSelection(item.labelCalendarId, item.calendarName, item.accountCalendarId || '', needsConfirmation(item, item.labelCalendarId));
       showColorChoices();
-      const reusableLabel = item.labelCalendarId === 'primary' && (!accountCalendarId || item.accountCalendarId === accountCalendarId);
-      setColor(item.colorId, reusableLabel ? item.eventLabelId : '', reusableLabel ? item.labelName : '', item.paletteId);
+      formLabelName = item.labelName || ''; formLabelColor = item.labelColor || '';
+      setColor(item.colorId, item.eventLabelId, item.labelName, item.paletteId);
       $('all-day').checked = !!item.allDay;
       toggleAllDay();
       $('save-button').textContent = '下書きに追加';
@@ -287,7 +330,8 @@ function edit(item) {
   for (const part of ['start', 'end']) setTimedFields(part, item[part]);
   $('start-date').value = item.startDate || '';
   $('end-date').value = item.endDate || '';
-  setCalendarSelection(item.calendarId || 'primary', item.calendarName);
+  setCalendarSelection(item.calendarId, item.calendarName, item.accountCalendarId || '', needsConfirmation(item));
+  formLabelName = item.labelName || ''; formLabelColor = item.labelColor || '';
   showColorChoices();
   setColor(item.colorId, item.eventLabelId, item.labelName, item.paletteId);
   $('all-day').checked = !!item.allDay;
@@ -304,6 +348,7 @@ function resetForm() {
   $('event-form').reset();
   defaultTimes();
   setCalendarSelection('primary');
+  formLabelName = ''; formLabelColor = '';
   showColorChoices();
   setColor('');
   toggleAllDay();
@@ -324,19 +369,14 @@ $('event-form').addEventListener('submit', event => {
   syncTimedFields();
   item.start = $('start').value;
   item.end = $('end').value;
-  const previousLabel = drafts.find(x => x.id === editing);
-  item.labelName = previousLabel?.eventLabelId === item.eventLabelId ? previousLabel?.labelName || '' : '';
-  item.labelColor = previousLabel?.eventLabelId === item.eventLabelId ? previousLabel?.labelColor || '' : '';
+  item.labelName = item.eventLabelId ? formLabelName : '';
+  item.labelColor = item.eventLabelId ? formLabelColor : '';
   if (item.paletteId && !paletteColor(item.paletteId)) {
     $('form-error').textContent = '色を選び直してください。';
     $('form-error').hidden = false;
     return;
   }
-  item.calendarId = item.calendarId || 'primary';
-  item.calendarName = calendarNames.get(item.calendarId) || drafts.find(x => x.id === editing)?.calendarName || '';
-  const previousDraft = drafts.find(x => x.id === editing);
-  item.accountCalendarId = previousDraft && (previousDraft.calendarId || 'primary') === item.calendarId
-    ? previousDraft.accountCalendarId || '' : accountCalendarId;
+  Object.assign(item, formDestination);
   const invalidDate = item.allDay
     ? !item.startDate || !item.endDate || item.endDate < item.startDate
     : !item.start || !item.end || !Number.isFinite(new Date(item.start).getTime()) || !Number.isFinite(new Date(item.end).getTime()) || new Date(item.end) <= new Date(item.start);
@@ -345,16 +385,22 @@ $('event-form').addEventListener('submit', event => {
     $('form-error').hidden = false;
     return;
   }
+  const previousDrafts = drafts, previousHistory = history;
   if (editing) {
     const previous = drafts.find(x => x.id === editing);
     if (!previous) return resetForm();
-    Object.assign(previous, item);
+    drafts = drafts.map(previous => previous.id === editing ? { ...previous, ...item } : previous);
   } else {
-    drafts.push({ ...item, id: eventId() });
+    drafts = [...drafts, { ...item, id: eventId() }];
   }
   remember(item);
-  save();
-  resetForm();
+  try { save(); resetForm(); }
+  catch (error) {
+    drafts = previousDrafts; history = previousHistory;
+    $('form-error').textContent = error.message;
+    $('form-error').hidden = false;
+    render();
+  }
 });
 
 $('cancel-edit').addEventListener('click', resetForm);
@@ -439,12 +485,9 @@ $('load-calendars').addEventListener('click', async () => {
     ensureCurrent();
     const result = await listWritableCalendars(token);
     ensureCurrent();
-    const selected = $('calendar').value;
     writableCalendars = result.calendars;
     accountCalendarId = result.accountId;
-    calendarNames.clear();
-    for (const calendar of writableCalendars) calendarNames.set(calendar.id, calendar.label);
-    showCalendarOptions(selected, drafts.find(item => item.calendarId === selected)?.calendarName);
+    showCalendarOptions();
     $('calendar-status').textContent = `${writableCalendars.length} 件の書き込み可能なカレンダーを読み込みました。`;
   } catch (error) {
     $('calendar-status').textContent = error.message;
@@ -465,19 +508,29 @@ async function insertEvent(item, token, resolvedLabelId = '') {
     end: item.allDay ? { date: nextDate(item.endDate) } : { dateTime: new Date(item.end).toISOString() },
   };
   const eventUrl = `https://www.googleapis.com/calendar/v3/calendars/${calendarPath}/events`;
-  const response = await fetch(`${eventUrl}${labelId ? '?eventLabelVersion=1' : ''}`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
+  let response;
+  try {
+    response = await fetch(`${eventUrl}${labelId ? '?eventLabelVersion=1' : ''}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    throw new Error('登録結果が不明です。Google 側で作成済みの可能性があります。元の登録先のまま再試行するか、Google カレンダーで確認してください。登録先の変更では元の予定は移動・削除されません。');
+  }
   // A previous response may have been lost after Google created the event.
   if (response.ok) return;
   if (response.status === 409) {
-    const existingResponse = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${calendarPath}/events/${encodeURIComponent(item.id)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!existingResponse.ok) throw new Error(`既存の予定を確認できませんでした（HTTP ${existingResponse.status}）。下書きを保持します。`);
-    const existing = await existingResponse.json();
+    let existing;
+    try {
+      const existingResponse = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${calendarPath}/events/${encodeURIComponent(item.id)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!existingResponse.ok) throw new Error(`HTTP ${existingResponse.status}`);
+      existing = await existingResponse.json();
+    } catch (error) {
+      throw new Error(`既存の予定を照合できませんでした（${error.message}）。Google カレンダーで確認し、元の登録先のまま再試行してください。下書きは保持しています。`);
+    }
     const sameTime = (actual, expected) => expected.date
       ? actual?.date === expected.date && !actual.dateTime
       : !actual?.date && Date.parse(actual?.dateTime) === Date.parse(expected.dateTime);
@@ -503,8 +556,13 @@ $('publish').addEventListener('click', async () => {
     $('publish-status').textContent = 'Google の認証ライブラリを読み込めませんでした。通信状態を確認してください。';
     return;
   }
-  localStorage.setItem(CLIENT_KEY, clientId);
-  storageSnapshot = snapshot();
+  try {
+    localStorage.setItem(CLIENT_KEY, clientId);
+    storageSnapshot = snapshot();
+  } catch (error) {
+    $('publish-status').textContent = `設定を保存できませんでした。${error.message}`;
+    return;
+  }
   publishing = true;
   render();
   const total = drafts.length;
@@ -518,9 +576,12 @@ $('publish').addEventListener('click', async () => {
     const result = await listWritableCalendars(token);
     ensureCurrent();
     const writableIds = new Set(result.calendars.map(calendar => calendar.id));
+    if (new Set(drafts.map(item => item.accountCalendarId).filter(Boolean)).size > 1) {
+      throw new Error(`一括登録は単一のアカウントで行います。アカウントを切り替えるだけでは登録できません。下書きを整理してください。\n${drafts.filter(item => item.accountCalendarId).map(item => `「${item.title}」: ${item.accountCalendarId}`).join('\n')}`);
+    }
     for (const item of drafts) {
       if (!writableIds.has(item.calendarId || 'primary')) throw new Error(`「${item.title}」の登録先に書き込み権限がありません。カレンダー一覧を読み込み、登録先を選び直してください。`);
-      if (item.accountCalendarId && item.accountCalendarId !== result.accountId) throw new Error(`「${item.title}」は別の Google アカウントで作成された下書きです。元のアカウントを選んでください。`);
+      if (item.accountCalendarId && item.accountCalendarId !== result.accountId) throw new Error(`「${item.title}」は別の Google アカウント（${item.accountCalendarId}）の下書きです。元のアカウントを選んでください。`);
     }
     const labelsByCalendar = new Map();
     for (const calendarId of new Set(drafts.filter(item => item.paletteId || item.eventLabelId).map(item => item.calendarId || 'primary'))) {
@@ -541,37 +602,69 @@ $('publish').addEventListener('click', async () => {
         throw new Error(`「${item.title}」の色が登録先カレンダーにありません。色を選び直してください。`);
       }
     }
-    if (drafts.some(item => !item.accountCalendarId)) {
-      if (!window.confirm(`保存済みの下書きを、現在の Google アカウント（${result.accountId}）の選択したカレンダーに登録しますか？`)) {
+    const pending = drafts.filter(item => needsConfirmation(item));
+    if (pending.length) {
+      const targets = pending.map(item => {
+        const calendar = result.calendars.find(calendar => calendar.id === (item.calendarId || 'primary'));
+        return `「${item.title}」 → ${calendar.label}（${calendar.id}）`;
+      }).join('\n');
+      if (!window.confirm(`未確定の登録先を確認します。Google アカウント: ${result.accountId}\n${targets}\nこの登録先を下書きと対応する入力履歴に保存して登録しますか？`)) {
         throw new Error('登録を中止しました。下書きは保持しています。');
       }
-      for (const item of drafts) item.accountCalendarId ||= result.accountId;
-      save();
+      const matchingHistory = pending.map(item => {
+        const matches = history.filter(previous => historyKey(previous, previous.labelCalendarId) === historyKey(item));
+        return matches.length === 1 ? matches[0] : null;
+      });
+      const resolvedHistoryKeys = new Set();
+      for (const [index, item] of pending.entries()) {
+        item.calendarId ||= 'primary';
+        item.accountCalendarId = result.accountId;
+        item.calendarName = result.calendars.find(calendar => calendar.id === item.calendarId).label;
+        item.destinationNeedsConfirmation = false;
+        if (matchingHistory[index]) {
+          Object.assign(matchingHistory[index], {
+            labelCalendarId: item.calendarId, accountCalendarId: item.accountCalendarId,
+            calendarName: item.calendarName, destinationNeedsConfirmation: false,
+          });
+          resolvedHistoryKeys.add(historyKey(matchingHistory[index], item.calendarId));
+        }
+      }
+      const seen = new Set();
+      history = history.filter(item => {
+        const key = historyKey(item, item.labelCalendarId);
+        if (resolvedHistoryKeys.has(key) && seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
     }
+    save();
     writableCalendars = result.calendars;
     accountCalendarId = result.accountId;
-    calendarNames.clear();
-    for (const calendar of writableCalendars) calendarNames.set(calendar.id, calendar.label);
-    showCalendarOptions($('calendar').value, drafts.find(item => item.calendarId === $('calendar').value)?.calendarName);
+    showCalendarOptions();
     for (const item of [...drafts]) {
       ensureCurrent();
       $('publish-status').textContent = `${completed + failed + 1} / ${total} 件を登録中…`;
       try {
         await insertEvent(item, token, resolvedLabels.get(item.id));
-        drafts = drafts.filter(x => x.id !== item.id);
-        completed++;
-        save();
       } catch (error) {
         failed++;
         if (!firstError) firstError = error.message;
         console.error('Calendar insert failed:', error);
+        continue;
+      }
+      const previousDrafts = drafts;
+      drafts = drafts.filter(x => x.id !== item.id);
+      try { save(); completed++; }
+      catch (error) {
+        drafts = previousDrafts;
+        throw new Error(`Google 側で登録済みですが下書きの保存に失敗しました。元の登録先のまま再試行してください。${error.message}`);
       }
     }
     $('publish-status').textContent = failed
-      ? `${completed} 件登録しました。${failed} 件は登録できず、下書きに残しました。原因：${firstError}`
+      ? `${completed} 件登録しました。${failed} 件は処理が完了せず、下書きに残しました。原因：${firstError}`
       : `${completed} 件を Google カレンダーに登録しました。`;
   } catch (error) {
-    $('publish-status').textContent = `登録を開始できませんでした：${error.message}`;
+    $('publish-status').textContent = `登録処理を停止しました：${error.message}`;
   } finally {
     publishing = false;
     render();
@@ -579,6 +672,7 @@ $('publish').addEventListener('click', async () => {
 });
 
 defaultTimes();
+showCalendarOptions();
 render();
 // Keep one tab as the writer for its lifetime, including the Google consent flow.
 // Other tabs must reload after the writer is closed. Browsers without Web Locks fail closed.
