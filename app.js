@@ -63,7 +63,7 @@ const paletteColor = id => PALETTE[Number(id) - 1];
 const nearColor = (a, b) => [1, 3, 5].every(index =>
   Math.abs(parseInt(a.slice(index, index + 2), 16) - parseInt(b.slice(index, index + 2), 16)) <= 3);
 const pad = number => String(number).padStart(2, '0');
-const localDate = date => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+const localDate = date => `${String(date.getFullYear()).padStart(4, '0')}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 
 for (const part of ['start', 'end']) {
   for (const [unit, count] of [['hour', 24], ['minute', 60]]) {
@@ -75,13 +75,23 @@ for (const part of ['start', 'end']) {
       return option;
     }));
   }
-  for (const id of [`${part}-day`, `${part}-hour`, `${part}-minute`]) $(id).addEventListener('change', syncTimedFields);
+  for (const id of [`${part}-day`, `${part}-hour`, `${part}-minute`]) $(id).addEventListener('change', part === 'start' ? adjustEndTime : syncTimedFields);
 }
 function syncTimedFields() {
   for (const part of ['start', 'end']) {
     const day = $(`${part}-day`).value;
     $(part).value = day ? `${day}T${$(`${part}-hour`).value}:${$(`${part}-minute`).value}` : '';
   }
+}
+function adjustEndTime() {
+  syncTimedFields();
+  if ($('all-day').checked || !$('start').value) return;
+  const end = new Date($('start').value);
+  if (!Number.isFinite(end.getTime())) return;
+  setTimedFields('start', `${localDate(end)}T${pad(end.getHours())}:${pad(end.getMinutes())}`);
+  end.setHours(end.getHours() + 1);
+  if (!Number.isFinite(end.getTime()) || end.getFullYear() > 9999) return;
+  setTimedFields('end', `${localDate(end)}T${pad(end.getHours())}:${pad(end.getMinutes())}`);
 }
 function setTimedFields(part, value) {
   $(`${part}-day`).value = value?.slice(0, 10) || '';
@@ -148,6 +158,9 @@ function toggleAllDay() {
 }
 
 $('all-day').addEventListener('change', toggleAllDay);
+$('start-date').addEventListener('change', () => {
+  if ($('all-day').checked && $('start-date').value) $('end-date').value = $('start-date').value;
+});
 
 function save() {
   ensureCurrent();
