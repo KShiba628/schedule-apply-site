@@ -32,17 +32,9 @@ function ensureCurrent() {
   }
 }
 
-async function changeStoredData(statusId, action) {
-  const previousDrafts = drafts, previousHistory = history;
-  const status = $(statusId);
-  status.textContent = '';
-  try { ensureCurrent(); if (!publishing && !loadingCalendars) await action(); }
-  catch (error) {
-    drafts = previousDrafts;
-    history = previousHistory;
-    status.textContent = error.message;
-    render();
-  }
+async function changeStoredData(action) {
+  try { ensureCurrent(); if (!publishing) await action(); }
+  catch (error) { $('publish-status').textContent = error.message; }
 }
 
 window.addEventListener('storage', event => {
@@ -72,114 +64,23 @@ const nearColor = (a, b) => [1, 3, 5].every(index =>
   Math.abs(parseInt(a.slice(index, index + 2), 16) - parseInt(b.slice(index, index + 2), 16)) <= 3);
 const pad = number => String(number).padStart(2, '0');
 const localDate = date => `${String(date.getFullYear()).padStart(4, '0')}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-const editingBlocked = () => !activeTab || stale || publishing || loadingCalendars;
-const timeLabel = { start: '開始時刻', end: '終了時刻' };
-let clockPart;
-let clockHours;
-let clockMinutes;
 
 for (const part of ['start', 'end']) {
-  $(`${part}-day`).addEventListener('change', part === 'start' ? adjustEndTime : syncTimedFields);
-  $(`${part}-time`).addEventListener('click', () => {
-    if (editingBlocked() || $('all-day').checked) return;
-    clockPart = part;
-    [clockHours, clockMinutes] = $(`${part}-time`).value.split(':').map(Number);
-    $('clock-title').textContent = timeLabel[part];
-    showClockFace('hour');
-    $('clock-dialog').showModal();
-  });
-}
-
-function positionClockMark(element, fraction, radius) {
-  const angle = 2 * Math.PI * fraction;
-  element.style.setProperty('--x', `${50 + radius * Math.sin(angle)}%`);
-  element.style.setProperty('--y', `${50 - radius * Math.cos(angle)}%`);
-}
-
-const hourButtons = Array.from({ length: 24 }, (_, hour) => {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'clock-mark hour-mark';
-  button.textContent = pad(hour);
-  button.setAttribute('aria-label', `${hour}時`);
-  positionClockMark(button, hour / 12, hour >= 1 && hour <= 12 ? 40 : 25);
-  button.addEventListener('click', () => {
-    clockHours = hour;
-    showClockFace('minute');
-    $('clock-minutes').focus();
-  });
-  return button;
-});
-$('clock-hours').replaceChildren(...hourButtons);
-for (let minute = 0; minute < 60; minute++) {
-  const mark = document.createElement('span');
-  mark.className = minute % 5 === 0 ? 'clock-mark minute-number' : 'clock-mark minute-tick';
-  if (minute % 5 === 0) mark.textContent = pad(minute);
-  mark.setAttribute('aria-hidden', 'true');
-  positionClockMark(mark, minute / 60, 40);
-  $('clock-minutes').append(mark);
-}
-
-function showClockFace(mode) {
-  const byHour = mode === 'hour';
-  $('clock-hours').hidden = !byHour;
-  $('clock-minutes').hidden = byHour;
-  $('clock-hour').textContent = pad(clockHours);
-  $('clock-minute').textContent = pad(clockMinutes);
-  $('clock-hour').setAttribute('aria-label', `時 ${clockHours}時`);
-  $('clock-minute').setAttribute('aria-label', `分 ${clockMinutes}分`);
-  $('clock-hour').setAttribute('aria-pressed', String(byHour));
-  $('clock-minute').setAttribute('aria-pressed', String(!byHour));
-  $('clock-minutes').setAttribute('aria-valuenow', String(clockMinutes));
-  $('clock-minutes').setAttribute('aria-valuetext', `${clockMinutes}分`);
-  hourButtons.forEach((button, hour) => button.setAttribute('aria-pressed', String(hour === clockHours)));
-  const hand = $('clock-hand');
-  hand.style.setProperty('--angle', `${byHour ? clockHours * 30 : clockMinutes * 6}deg`);
-  hand.style.setProperty('--length', byHour && (clockHours === 0 || clockHours > 12) ? '25%' : '40%');
-}
-
-$('clock-hour').addEventListener('click', () => showClockFace('hour'));
-$('clock-minute').addEventListener('click', () => showClockFace('minute'));
-$('clock-minutes').addEventListener('click', event => {
-  const { left, top, width, height } = $('clock-minutes').getBoundingClientRect();
-  const x = event.clientX - (left + width / 2);
-  const y = event.clientY - (top + height / 2);
-  if (Math.hypot(x, y) < width / 10) return;
-  clockMinutes = (Math.round(Math.atan2(x, -y) * 30 / Math.PI) + 60) % 60;
-  showClockFace('minute');
-});
-$('clock-minutes').addEventListener('keydown', event => {
-  const movement = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 };
-  if (event.key === 'Home') clockMinutes = 0;
-  else if (event.key === 'End') clockMinutes = 59;
-  else if (movement[event.key]) clockMinutes = (clockMinutes + movement[event.key] + 60) % 60;
-  else return;
-  event.preventDefault();
-  showClockFace('minute');
-});
-$('clock-cancel').addEventListener('click', () => $('clock-dialog').close());
-$('clock-ok').addEventListener('click', () => {
-  if (!$('clock-dialog').open) return;
-  const time = `${pad(clockHours)}:${pad(clockMinutes)}`;
-  if (!editingBlocked() && !$('all-day').checked && time !== $(`${clockPart}-time`).value) {
-    setTimeField(clockPart, time);
-    if (clockPart === 'start') adjustEndTime();
-    else syncTimedFields();
+  for (const [unit, count] of [['hour', 24], ['minute', 60]]) {
+    const select = $(`${part}-${unit}`);
+    select.replaceChildren(...Array.from({ length: count }, (_, number) => {
+      const option = document.createElement('option');
+      option.value = pad(number);
+      option.textContent = pad(number);
+      return option;
+    }));
   }
-  $('clock-dialog').close();
-});
-
-function setTimeField(part, time) {
-  const button = $(`${part}-time`);
-  button.value = time;
-  button.textContent = time;
-  button.setAttribute('aria-label', `${timeLabel[part]} ${time}`);
+  for (const id of [`${part}-day`, `${part}-hour`, `${part}-minute`]) $(id).addEventListener('change', part === 'start' ? adjustEndTime : syncTimedFields);
 }
-
 function syncTimedFields() {
   for (const part of ['start', 'end']) {
     const day = $(`${part}-day`).value;
-    $(part).value = day ? `${day}T${$(`${part}-time`).value}` : '';
+    $(part).value = day ? `${day}T${$(`${part}-hour`).value}:${$(`${part}-minute`).value}` : '';
   }
 }
 function adjustEndTime() {
@@ -194,8 +95,8 @@ function adjustEndTime() {
 }
 function setTimedFields(part, value) {
   $(`${part}-day`).value = value?.slice(0, 10) || '';
-  const time = value?.slice(11, 16) || '';
-  setTimeField(part, /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time) ? time : '00:00');
+  $(`${part}-hour`).value = value?.slice(11, 13) || '00';
+  $(`${part}-minute`).value = value?.slice(14, 16) || '00';
   syncTimedFields();
 }
 function defaultTimes(now = new Date()) {
@@ -214,9 +115,7 @@ function setColor(value = '', labelId = '', fallbackName = '', paletteId = '') {
     button.setAttribute('aria-pressed', paletteId ? button.dataset.palette === paletteId
       : !button.dataset.palette && !value && !labelId ? 'true' : 'false');
   });
-  const name = paletteColor(paletteId)?.[0] || fallbackName || (value ? $('color').selectedOptions?.[0]?.textContent : '') || '標準色';
-  $('color-summary').textContent = name;
-  $('color-summary').setAttribute('aria-label', `色：${name}`);
+  $('color-summary').textContent = `色：${paletteColor(paletteId)?.[0] || fallbackName || $('color').selectedOptions?.[0]?.textContent || '標準色'}`;
 }
 function showColorChoices() {
   $('color-choices').replaceChildren();
@@ -248,9 +147,9 @@ function toggleAllDay() {
   const allDay = $('all-day').checked;
   $('timed-fields').hidden = allDay;
   $('all-day-fields').hidden = !allDay;
-  const blocked = editingBlocked();
+  const blocked = !activeTab || stale || publishing || loadingCalendars;
   for (const id of ['start', 'end']) $(id).disabled = allDay;
-  for (const part of ['start', 'end']) for (const unit of ['day', 'time']) $(`${part}-${unit}`).disabled = blocked || allDay;
+  for (const part of ['start', 'end']) for (const unit of ['day', 'hour', 'minute']) $(`${part}-${unit}`).disabled = blocked || allDay;
   for (const id of ['start-date', 'end-date']) { $(id).disabled = blocked || !allDay; $(id).required = allDay; }
   if (allDay) {
     if (!$('start-date').value) $('start-date').value = $('start').value.slice(0, 10);
@@ -301,13 +200,12 @@ function historyKey(item, calendarId = item.calendarId) {
 }
 
 const destinationKey = item => JSON.stringify([item.accountCalendarId || '', item.calendarId || 'primary']);
-const destinationName = item => item.calendarName || (item.calendarId === 'primary' ? 'メインカレンダー' : item.calendarId) || '登録先の確認が必要';
 
 function destinationText(item) {
   const current = item.accountCalendarId && item.accountCalendarId === accountCalendarId
     && writableCalendars.find(calendar => calendar.id === item.calendarId);
-  const name = current?.label || destinationName(item);
-  return `${name}${current ? '' : item.calendarName ? '（保存時の名称）' : ''}`
+  const name = current?.label || item.calendarName || (item.calendarId === 'primary' ? 'メインカレンダー' : item.calendarId);
+  return `${name || '登録先の確認が必要'}${current ? '' : item.calendarName ? '（保存時の名称）' : ''}`
     + ` / ${item.accountCalendarId || 'アカウント未確定'}`
     + `${item.calendarId && item.calendarId !== 'primary' ? ` / ${item.calendarId}` : ''}`
     + `${needsConfirmation(item) ? ' / 登録先未確定' : current ? '' : ' / 未照合'}`;
@@ -324,19 +222,15 @@ function showCalendarOptions() {
   if (current) formDestination.calendarName = current.label;
   const entries = writableCalendars.map(calendar => ({ calendarId: calendar.id, calendarName: calendar.label, accountCalendarId }));
   if (!entries.some(item => destinationKey(item) === destinationKey(formDestination))) entries.push(formDestination);
-  const names = entries.map(destinationName);
-  $('calendar').replaceChildren(...entries.map((item, index) => {
+  $('calendar').replaceChildren(...entries.map(item => {
     const option = document.createElement('option');
     option.value = destinationKey(item);
     option.dataset.calendarId = item.calendarId;
-    const name = names[index];
-    option.textContent = names.indexOf(name) === names.lastIndexOf(name) ? name : destinationText(item);
+    option.textContent = destinationText(item);
     return option;
   }));
   $('calendar').value = destinationKey(formDestination);
-  const account = formDestination.accountCalendarId;
-  const matchStatus = needsConfirmation(formDestination) ? '登録先未確定' : current ? '' : '未照合';
-  $('destination-status').textContent = [account, !current && account && formDestination.calendarName && '保存時の名称', matchStatus].filter(Boolean).join(' / ');
+  $('destination-status').textContent = destinationText(formDestination);
 }
 
 $('calendar').addEventListener('change', () => {
@@ -359,7 +253,6 @@ function line(label, value) {
 }
 
 function itemNode(item, kind) {
-  const isDraft = kind !== 'history';
   const article = document.createElement('article');
   article.className = 'item';
   const content = document.createElement('div');
@@ -375,17 +268,15 @@ function itemNode(item, kind) {
   content.append(title);
   const meta = document.createElement('div');
   meta.className = 'item-meta';
-  if (isDraft) {
+  if (kind === 'draft') {
     const format = s => new Intl.DateTimeFormat('ja-JP', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(s));
     meta.append(line('', item.allDay ? `${item.startDate} 〜 ${item.endDate}（終日）` : `${format(item.start)} 〜 ${format(item.end)}`));
   }
-  const calendarId = isDraft ? item.calendarId : item.labelCalendarId;
-  meta.append(line(isDraft ? '\n登録先: ' : '登録先: ', destinationText({ ...item, calendarId })));
+  const calendarId = kind === 'draft' ? item.calendarId : item.labelCalendarId;
+  meta.append(line(kind === 'draft' ? '\n登録先: ' : '登録先: ', destinationText({ ...item, calendarId })));
   if (item.location) meta.append(line(meta.textContent ? '\n' : '', item.location));
   if (item.description) meta.append(line(meta.textContent ? '\n' : '', item.description));
   content.append(meta);
-  article.append(content);
-  if (kind === 'publish') return article;
   const actions = document.createElement('div');
   actions.className = 'item-actions';
   const action = (label, handler, danger = false) => {
@@ -398,14 +289,10 @@ function itemNode(item, kind) {
     actions.append(button);
   };
   if (kind === 'draft') {
-    action('編集', () => {
-      if (editingBlocked()) return;
-      $('draft-dialog').close();
-      edit(item);
-    });
-    action('削除', () => changeStoredData('draft-status', () => { drafts = drafts.filter(x => x.id !== item.id); save(); }), true);
+    action('編集', () => edit(item));
+    action('削除', () => changeStoredData(() => { drafts = drafts.filter(x => x.id !== item.id); save(); }), true);
   } else {
-    action('履歴を削除', () => changeStoredData('history-status', () => { history = history.filter(x => x !== item); save(); }), true);
+    action('履歴を削除', () => changeStoredData(() => { history = history.filter(x => x !== item); save(); }), true);
     action('再利用', () => {
       editing = null;
       $('event-form').reset();
@@ -419,52 +306,28 @@ function itemNode(item, kind) {
       setColor(item.colorId, item.eventLabelId, item.labelName, item.paletteId);
       $('all-day').checked = !!item.allDay;
       toggleAllDay();
-      $('save-button').textContent = '下書き追加';
+      $('save-button').textContent = '下書きに追加';
       $('cancel-edit').hidden = true;
-      $('destination-edit-hint').hidden = true;
       $('form-error').hidden = true;
       $('history-dialog').close();
       $('title').focus();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     });
   }
-  article.append(actions);
+  article.append(content, actions);
   return article;
 }
 
-for (const [button, dialog, status] of [
-  ['show-history', 'history-dialog', 'history-status'],
-  ['show-drafts', 'draft-dialog', 'draft-status'],
-  ['show-settings', 'settings-dialog', 'settings-status'],
-]) {
-  $(button).addEventListener('click', () => {
-    $(status).textContent = '';
-    $(dialog).showModal();
-  });
-}
-$('show-publish').addEventListener('click', () => {
-  if (editingBlocked() || !drafts.length || $('publish-dialog').open) return;
-  $('publish-status').textContent = '';
-  $('publish-dialog').showModal();
-});
-$('publish-dialog').addEventListener('cancel', event => {
-  if (publishing) event.preventDefault();
-});
-$('publish-dialog').addEventListener('close', () => {
-  if ($('show-publish').disabled) $('show-drafts').focus();
-});
+$('show-history').addEventListener('click', () => $('history-dialog').showModal());
 
 function render() {
-  $('draft-count').textContent = $('publish-count').textContent = `${drafts.length}件`;
-  $('drafts').replaceChildren(...(drafts.length ? drafts.map(x => itemNode(x, 'draft')) : [empty('下書きがありません。')]));
-  $('publish-drafts').replaceChildren(...(drafts.length ? drafts.map(x => itemNode(x, 'publish')) : [empty('下書きがありません。')]));
-  $('history').replaceChildren(...(history.length ? history.map(x => itemNode(x, 'history')) : [empty('入力履歴がありません。')]));
-  const blocked = editingBlocked();
+  $('draft-count').textContent = drafts.length;
+  $('drafts').replaceChildren(...(drafts.length ? drafts.map(x => itemNode(x, 'draft')) : [empty('まだ予定がありません。上のフォームから追加してください。')]));
+  $('history').replaceChildren(...(history.length ? history.map(x => itemNode(x, 'history')) : [empty('入力した予定がここに表示されます。')]));
+  const blocked = !activeTab || stale || publishing || loadingCalendars;
   document.querySelectorAll('#event-form input, #event-form textarea, #event-form select, #event-form button, .item button, #client-id, #clear-data, #load-calendars').forEach(element => { element.disabled = blocked; });
   toggleAllDay();
-  $('save-button').disabled = $('cancel-edit').disabled = $('clock-ok').disabled = blocked;
-  $('show-publish').disabled = $('publish').disabled = !drafts.length || blocked;
-  $('close-publish').disabled = publishing;
-  $('reload-tab').hidden = activeTab && !stale;
+  $('publish').disabled = !drafts.length || blocked;
 }
 
 function empty(message) {
@@ -488,9 +351,9 @@ function edit(item) {
   toggleAllDay();
   $('save-button').textContent = '変更を保存';
   $('cancel-edit').hidden = false;
-  $('destination-edit-hint').hidden = false;
   $('form-error').hidden = true;
   $('title').focus();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 function resetForm() {
@@ -502,16 +365,15 @@ function resetForm() {
   showColorChoices();
   setColor('');
   toggleAllDay();
-  $('save-button').textContent = '下書き追加';
+  $('save-button').textContent = '下書きに追加';
   $('cancel-edit').hidden = true;
-  $('destination-edit-hint').hidden = true;
   $('form-error').hidden = true;
 }
 
 $('event-form').addEventListener('submit', event => {
   event.preventDefault();
   if (publishing || loadingCalendars || !activeTab || stale) return;
-  try { ensureCurrent(); } catch { return; }
+  try { ensureCurrent(); } catch (error) { $('publish-status').textContent = error.message; return; }
   const item = Object.fromEntries(new FormData(event.currentTarget));
   item.allDay = $('all-day').checked;
   item.title = item.title.trim();
@@ -556,12 +418,12 @@ $('event-form').addEventListener('submit', event => {
 
 $('cancel-edit').addEventListener('click', resetForm);
 $('client-id').value = localStorage.getItem(CLIENT_KEY) || '';
-$('client-id').addEventListener('change', e => changeStoredData('settings-status', () => {
+$('client-id').addEventListener('change', e => changeStoredData(() => {
   localStorage.setItem(CLIENT_KEY, e.target.value.trim());
   storageSnapshot = snapshot();
 }));
 $('reload-tab').addEventListener('click', () => window.location.reload());
-$('clear-data').addEventListener('click', () => changeStoredData('settings-status', () => {
+$('clear-data').addEventListener('click', () => changeStoredData(() => {
   if (!window.confirm('このブラウザの下書き・履歴・クライアント ID を消去します。Google カレンダーの予定は削除されません。よろしいですか？')) return;
   ensureCurrent();
   for (const key of [DRAFT_KEY, HISTORY_KEY, CLIENT_KEY]) localStorage.removeItem(key);
@@ -569,7 +431,7 @@ $('clear-data').addEventListener('click', () => changeStoredData('settings-statu
   storageSnapshot = snapshot();
   $('client-id').value = '';
   resetForm(); render();
-  $('settings-status').textContent = '下書き・履歴・設定を消去しました。';
+  $('publish-status').textContent = 'このブラウザの下書き・履歴・設定を消去しました。';
 }));
 
 function accessToken(clientId) {
@@ -695,11 +557,12 @@ async function insertEvent(item, token, resolvedLabelId = '') {
 }
 
 $('publish').addEventListener('click', async () => {
-  if (editingBlocked() || !$('publish-dialog').open || !drafts.length) return;
+  if (publishing || loadingCalendars || !activeTab || stale) return;
   try { ensureCurrent(); } catch (error) { $('publish-status').textContent = error.message; return; }
   const clientId = $('client-id').value.trim();
   if (!clientId) {
     $('publish-status').textContent = '先に「Google 連携の設定」で OAuth クライアント ID を入力してください。';
+    $('client-id').focus();
     return;
   }
   if (!window.google?.accounts?.oauth2) {
@@ -714,7 +577,6 @@ $('publish').addEventListener('click', async () => {
     return;
   }
   publishing = true;
-  $('publish-status').textContent = 'Google の認可を待っています…';
   render();
   const total = drafts.length;
   let completed = 0;
