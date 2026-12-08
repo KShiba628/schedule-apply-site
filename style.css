@@ -1,15 +1,24 @@
 :root {
   color-scheme: light;
-  --page: #edf4f2;
+  --theme: #174b86;
+  --on-theme: #fff;
+  --page: #edf3fa;
   --surface: #fff;
-  --ink: #183332;
-  --muted: #45615e;
-  --line: #b6c9c5;
-  --accent: #116c65;
+  --ink: #17263d;
+  --muted: #45556c;
+  --line: #8192a7;
+  --accent: #173f70;
   --danger: #a62d38;
   font: 1rem/1.45 system-ui, "Yu Gothic UI", Meiryo, sans-serif;
   background: var(--page);
   color: var(--ink);
+}
+
+@supports (color: color-mix(in srgb, white, black)) {
+  :root {
+    --page: color-mix(in srgb, var(--theme) 9%, white);
+    --accent: color-mix(in srgb, var(--theme) 42%, #12243e);
+  }
 }
 
 * { box-sizing: border-box; }
@@ -97,11 +106,11 @@ textarea { resize: vertical; }
   color: var(--accent);
   font-size: 1.25rem;
 }
-.primary { background: var(--accent); color: var(--surface); }
+.primary { background: var(--theme); color: var(--on-theme); border-color: var(--accent); }
 .secondary { background: var(--surface); color: var(--accent); border-color: var(--line); }
 .quiet { background: transparent; color: var(--accent); }
 .icon:hover:not(:disabled), .secondary:hover:not(:disabled), .quiet:hover:not(:disabled) { background: var(--page); }
-.primary:hover:not(:disabled) { background: var(--ink); }
+.primary:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--accent); }
 .danger, .error { color: var(--danger); }
 
 .details { border-top: 1px solid var(--line); }
@@ -162,7 +171,7 @@ dialog {
   background: var(--surface);
   color: var(--ink);
 }
-dialog::backdrop { background: #122c2ab3; }
+dialog::backdrop { background: #17263da6; }
 .dialog-panel {
   display: flex;
   flex-direction: column;
@@ -199,6 +208,10 @@ dialog::backdrop { background: #122c2ab3; }
 .empty { padding: 16px; color: var(--muted); text-align: center; font-size: .875rem; }
 .settings-body { display: grid; gap: 8px; }
 .settings-body .danger { justify-self: start; text-align: left; }
+.theme-picker { padding: 5px 0 9px; border-bottom: 1px solid var(--line); }
+.theme-picker summary { min-height: 36px; padding: 6px 0; font-weight: 650; }
+#theme-name { float: right; color: var(--muted); font-size: .875rem; }
+.theme-picker .color-choices { max-height: none; overflow: visible; }
 
 .clock-dialog { width: min(100% - 24px, 360px); }
 .clock-heading { padding: 11px 14px 4px; }

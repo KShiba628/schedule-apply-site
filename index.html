@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
-  <meta name="theme-color" content="#edf4f2">
+  <meta name="theme-color" content="#edf3fa">
   <title>まとめてカレンダー</title>
-  <link rel="stylesheet" href="./style.css?v=20261209-1">
+  <link rel="stylesheet" href="./style.css?v=20261209-2">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <script src="./app.js?v=20261209-1" defer></script>
+  <script src="./app.js?v=20261209-2" defer></script>
 </head>
 <body>
   <main class="shell">
     <header class="header">
       <h1>まとめてカレンダー</h1>
-      <button id="show-settings" class="icon" type="button" aria-label="Google 連携の設定" aria-haspopup="dialog" title="Google 連携の設定"><span aria-hidden="true">⚙</span></button>
+      <button id="show-settings" class="icon" type="button" aria-label="設定" aria-haspopup="dialog" title="設定"><span aria-hidden="true">⚙</span></button>
     </header>
 
     <section class="editor" aria-label="予定入力">
@@ -126,14 +126,18 @@
   <dialog id="settings-dialog" aria-labelledby="settings-title">
     <div class="dialog-panel">
       <header class="dialog-heading">
-        <h2 id="settings-title">Google 連携の設定</h2>
+        <h2 id="settings-title">設定</h2>
         <form method="dialog"><button class="quiet">閉じる</button></form>
       </header>
+      <p id="settings-status" class="status dialog-status" role="status"></p>
       <div class="dialog-body settings-body">
+        <details class="theme-picker">
+          <summary>テーマカラー <span id="theme-name">既定（濃い青）</span></summary>
+          <div id="theme-choices" class="color-choices" role="group" aria-label="テーマカラー"></div>
+        </details>
         <label for="client-id">OAuth クライアント ID</label>
         <input id="client-id" placeholder="xxxx.apps.googleusercontent.com" spellcheck="false">
         <button id="clear-data" type="button" class="quiet danger">下書き・履歴・設定をすべて消去</button>
-        <p id="settings-status" class="status" role="status"></p>
       </div>
     </div>
   </dialog>

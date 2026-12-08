@@ -1,6 +1,8 @@
 const DRAFT_KEY = 'calendar-batch-drafts-v1';
 const HISTORY_KEY = 'calendar-batch-history-v1';
 const CLIENT_KEY = 'calendar-batch-client-id-v1';
+const THEME_KEY = 'calendar-batch-theme-v1';
+const STORAGE_KEYS = [DRAFT_KEY, HISTORY_KEY, CLIENT_KEY, THEME_KEY];
 const $ = (id) => document.getElementById(id);
 const read = (key) => { try { return JSON.parse(localStorage.getItem(key)) || []; } catch { return []; } };
 let drafts = read(DRAFT_KEY);
@@ -20,7 +22,7 @@ let accountCalendarId = '';
 let formDestination = { calendarId: 'primary', calendarName: 'メインカレンダー', accountCalendarId: '', destinationNeedsConfirmation: true };
 let formLabelName = '';
 let formLabelColor = '';
-const snapshot = () => JSON.stringify([DRAFT_KEY, HISTORY_KEY, CLIENT_KEY].map(key => localStorage.getItem(key)));
+const snapshot = () => JSON.stringify(STORAGE_KEYS.map(key => localStorage.getItem(key)));
 let storageSnapshot = snapshot();
 
 function ensureCurrent() {
@@ -46,7 +48,7 @@ async function changeStoredData(statusId, action) {
 }
 
 window.addEventListener('storage', event => {
-  if (event.key === null || [DRAFT_KEY, HISTORY_KEY, CLIENT_KEY].includes(event.key)) {
+  if (event.key === null || STORAGE_KEYS.includes(event.key)) {
     stale = true;
     $('tab-status').textContent = '別のタブで変更されました。再読み込みしてください。';
     render();
@@ -210,32 +212,61 @@ function setColor(value = '', labelId = '', fallbackName = '', paletteId = '') {
   $('color').value = value || '';
   $('event-label-id').value = paletteId ? '' : labelId || '';
   $('palette-id').value = paletteId || '';
-  document.querySelectorAll('.color-choice').forEach(button => {
-    button.setAttribute('aria-pressed', paletteId ? button.dataset.palette === paletteId
-      : !button.dataset.palette && !value && !labelId ? 'true' : 'false');
-  });
+  markPaletteChoice('color-choices', paletteId || (value || labelId ? null : ''));
   const name = paletteColor(paletteId)?.[0] || fallbackName || (value ? $('color').selectedOptions?.[0]?.textContent : '') || '標準色';
   $('color-summary').textContent = name;
   $('color-summary').setAttribute('aria-label', `色：${name}`);
 }
-function showColorChoices() {
-  $('color-choices').replaceChildren();
-  for (const [index, color] of [['', ['標準色', ''] ], ...PALETTE.map((entry, offset) => [String(offset + 1), entry])]) {
+function markPaletteChoice(groupId, selectedId) {
+  for (const button of $(groupId).children) {
+    button.setAttribute('aria-pressed', String(button.dataset.palette === selectedId));
+  }
+}
+
+function renderPalette(groupId, defaultChoice, select) {
+  for (const [index, color] of [['', defaultChoice], ...PALETTE.map((entry, offset) => [String(offset + 1), entry])]) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'color-choice';
     button.dataset.palette = index;
     button.setAttribute('aria-pressed', 'false');
     const swatch = document.createElement('span');
-    swatch.className = index ? 'swatch' : 'swatch default';
-    if (index) swatch.style.setProperty('--swatch', color[1]);
+    swatch.className = color[1] ? 'swatch' : 'swatch default';
+    if (color[1]) swatch.style.setProperty('--swatch', color[1]);
     button.append(swatch, document.createTextNode(color[0]));
-    button.addEventListener('click', () => { setColor('', '', '', index); button.closest('details').open = false; });
-    $('color-choices').append(button);
+    button.addEventListener('click', () => select(index, button));
+    $(groupId).append(button);
   }
-  setColor($('color').value, $('event-label-id').value, '', $('palette-id').value);
 }
-showColorChoices();
+
+const DEFAULT_THEME = ['既定（濃い青）', '#174b86'];
+function applyTheme(id) {
+  const selected = String(Number(id)) === id && paletteColor(id);
+  const [name, color] = selected || DEFAULT_THEME;
+  const [red, green, blue] = [1, 3, 5].map(index => {
+    const channel = parseInt(color.slice(index, index + 2), 16) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  const style = document.documentElement.style;
+  style.setProperty('--theme', color);
+  style.setProperty('--on-theme', luminance >= 0.179 ? '#000' : '#fff');
+  $('theme-name').textContent = name;
+  markPaletteChoice('theme-choices', selected ? id : '');
+}
+
+renderPalette('color-choices', ['標準色', ''], (id, button) => {
+  setColor('', '', '', id);
+  button.closest('details').open = false;
+});
+setColor();
+renderPalette('theme-choices', DEFAULT_THEME, id => changeStoredData('settings-status', () => {
+  if (id) localStorage.setItem(THEME_KEY, id);
+  else localStorage.removeItem(THEME_KEY);
+  storageSnapshot = snapshot();
+  applyTheme(id);
+}));
+applyTheme(localStorage.getItem(THEME_KEY));
 
 function nextDate(date) {
   const day = new Date(`${date}T00:00:00Z`);
@@ -414,7 +445,6 @@ function itemNode(item, kind) {
       $('description').value = item.description || '';
       defaultTimes();
       setCalendarSelection(item.labelCalendarId, item.calendarName, item.accountCalendarId || '', needsConfirmation(item, item.labelCalendarId));
-      showColorChoices();
       formLabelName = item.labelName || ''; formLabelColor = item.labelColor || '';
       setColor(item.colorId, item.eventLabelId, item.labelName, item.paletteId);
       $('all-day').checked = !!item.allDay;
@@ -459,7 +489,7 @@ function render() {
   $('publish-drafts').replaceChildren(...(drafts.length ? drafts.map(x => itemNode(x, 'publish')) : [empty('下書きがありません。')]));
   $('history').replaceChildren(...(history.length ? history.map(x => itemNode(x, 'history')) : [empty('入力履歴がありません。')]));
   const blocked = editingBlocked();
-  document.querySelectorAll('#event-form input, #event-form textarea, #event-form select, #event-form button, .item button, #client-id, #clear-data, #load-calendars').forEach(element => { element.disabled = blocked; });
+  document.querySelectorAll('#event-form input, #event-form textarea, #event-form select, #event-form button, .item button, #client-id, #clear-data, #theme-choices button').forEach(element => { element.disabled = blocked; });
   toggleAllDay();
   $('save-button').disabled = $('cancel-edit').disabled = $('clock-ok').disabled = blocked;
   $('show-publish').disabled = $('publish').disabled = !drafts.length || blocked;
@@ -482,7 +512,6 @@ function edit(item) {
   $('end-date').value = item.endDate || '';
   setCalendarSelection(item.calendarId, item.calendarName, item.accountCalendarId || '', needsConfirmation(item));
   formLabelName = item.labelName || ''; formLabelColor = item.labelColor || '';
-  showColorChoices();
   setColor(item.colorId, item.eventLabelId, item.labelName, item.paletteId);
   $('all-day').checked = !!item.allDay;
   toggleAllDay();
@@ -499,7 +528,6 @@ function resetForm() {
   defaultTimes();
   setCalendarSelection('primary');
   formLabelName = ''; formLabelColor = '';
-  showColorChoices();
   setColor('');
   toggleAllDay();
   $('save-button').textContent = '下書き追加';
@@ -562,12 +590,13 @@ $('client-id').addEventListener('change', e => changeStoredData('settings-status
 }));
 $('reload-tab').addEventListener('click', () => window.location.reload());
 $('clear-data').addEventListener('click', () => changeStoredData('settings-status', () => {
-  if (!window.confirm('このブラウザの下書き・履歴・クライアント ID を消去します。Google カレンダーの予定は削除されません。よろしいですか？')) return;
+  if (!window.confirm('このブラウザの下書き・履歴・クライアント ID・テーマ設定を消去します。Google カレンダーの予定は削除されません。よろしいですか？')) return;
   ensureCurrent();
-  for (const key of [DRAFT_KEY, HISTORY_KEY, CLIENT_KEY]) localStorage.removeItem(key);
+  for (const key of STORAGE_KEYS) localStorage.removeItem(key);
   drafts = []; history = [];
   storageSnapshot = snapshot();
   $('client-id').value = '';
+  applyTheme('');
   resetForm(); render();
   $('settings-status').textContent = '下書き・履歴・設定を消去しました。';
 }));
@@ -627,7 +656,7 @@ $('load-calendars').addEventListener('click', async () => {
   try {
     ensureCurrent();
     const clientId = $('client-id').value.trim();
-    if (!clientId) throw new Error('先に「Google 連携の設定」で OAuth クライアント ID を入力してください。');
+    if (!clientId) throw new Error('先に歯車の「設定」で OAuth クライアント ID を入力してください。');
     if (!window.google?.accounts?.oauth2) throw new Error('Google の認証ライブラリを読み込めませんでした。');
     loadingCalendars = true;
     $('calendar-status').textContent = 'Google のカレンダー一覧を取得中…';
@@ -699,7 +728,7 @@ $('publish').addEventListener('click', async () => {
   try { ensureCurrent(); } catch (error) { $('publish-status').textContent = error.message; return; }
   const clientId = $('client-id').value.trim();
   if (!clientId) {
-    $('publish-status').textContent = '先に「Google 連携の設定」で OAuth クライアント ID を入力してください。';
+    $('publish-status').textContent = '先に歯車の「設定」で OAuth クライアント ID を入力してください。';
     return;
   }
   if (!window.google?.accounts?.oauth2) {
